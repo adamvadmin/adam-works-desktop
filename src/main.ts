@@ -113,7 +113,7 @@ const forceUnload = new WeakSet<BrowserWindow>();
 
 // 다른 주소(로컬 개발 등)로 띄우면 설치본과 데이터·중복 실행 잠금·앱 ID를 나눈다.
 // 앱 ID가 같으면 개발 실행 때 띄운 Windows 알림을 눌렀을 때 개발용 electron.exe가 앱 없이 켜진다.
-const isDevTarget = Boolean(process.env.ADAM_WORKS_URL);
+const isDevTarget = !app.isPackaged && Boolean(process.env.ADAM_WORKS_URL);
 if (isDevTarget) {
   app.setPath("userData", `${app.getPath("userData")}-dev`);
 }

@@ -2,8 +2,11 @@ import { app } from "electron";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-/** 불러올 메신저 화면. 로컬 개발은 ADAM_WORKS_URL=http://localhost:3000/messenger */
-export const APP_URL = process.env.ADAM_WORKS_URL || "https://works.adamv.kr/messenger";
+/**
+ * 불러올 메신저 화면. 로컬 개발은 ADAM_WORKS_URL=http://localhost:3000/messenger.
+ * 설치본은 환경 변수를 무시한다 (주소가 바뀌면 신뢰 출처까지 바뀌어 다른 사이트가 PC 기능을 쓰게 된다)
+ */
+export const APP_URL = (!app.isPackaged && process.env.ADAM_WORKS_URL) || "https://works.adamv.kr/messenger";
 
 /** 창 안에서 이동을 허용하는 출처 (그 외 링크는 기본 브라우저로 연다) */
 export const APP_ORIGIN = new URL(APP_URL).origin;
