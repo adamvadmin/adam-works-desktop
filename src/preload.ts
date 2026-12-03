@@ -43,7 +43,7 @@ const IPC = {
 } as const;
 
 /** 업무 창에서 열 수 있는 화면 (config.ts WORK_PATHS 와 같은 값). 웹은 여기 있는 메뉴만 보여 준다 (0.5.3+) */
-const WORK_PATHS = Object.freeze(["/attendance", "/leave", "/approvals", "/mail", "/me"]);
+const WORK_PATHS = Object.freeze(["/attendance", "/leave", "/approvals", "/mail", "/calendar", "/worklog", "/board/notice", "/notifications", "/me"]);
 
 /** 웹(목록 창)이 맡는 계정 설정 동작. 설정 창 요청을 메인 프로세스가 목록 창에만 보낸다 (0.5.3+) */
 type AccountProvider = Partial<Record<"get" | "update" | "mailbox", (payload: unknown) => Promise<unknown>>>;

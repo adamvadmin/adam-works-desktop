@@ -14,3 +14,12 @@
   !insertmacro skipPageIfUpdated
   !insertmacro MUI_PAGE_WELCOME
 !macroend
+
+; 제거할 때 "Windows 시작 시 자동 실행" 등록도 지운다 (남으면 지운 프로그램을 로그인 때마다 찾는다).
+; 업데이트(새 버전 설치 중 이전 버전 제거)일 때는 설정을 그대로 둔다. 값 이름 = appId (Electron 기본)
+!macro customUnInstall
+  ${ifNot} ${isUpdated}
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "kr.adamv.works.messenger"
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "kr.adamv.works.messenger"
+  ${endIf}
+!macroend

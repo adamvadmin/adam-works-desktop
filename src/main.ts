@@ -399,6 +399,18 @@ function confirmLeave(window: BrowserWindow): boolean {
  * 로그아웃됨: 다른 창은 묻지 않고 닫고(쓰던 내용 확인 없이), 목록 창은 로그인 화면으로.
  * @param from 로그인 화면으로 간 창
  */
+/**
+ * Windows 시작 시 실제로 실행되는지. 작업 관리자 "시작 앱"에서 끄면 등록(Run)은 남고 실행만 막히므로
+ * openAtLogin 대신 executableWillLaunchAtLogin 으로 본다. 켜기(setLoginItemSettings)는 그 막힘도 함께 푼다
+ */
+function launchesAtLogin() {
+  return app.getLoginItemSettings({ args: LOGIN_ARGS }).executableWillLaunchAtLogin;
+}
+
+function isLoginUrl(url: string) {
+  return isAppUrl(url) && new URL(url).pathname.startsWith("/login");
+}
+
 function signedOut(from: BrowserWindow) {
   for (const window of allWindows()) {
     if (window === win) continue;
@@ -412,6 +424,8 @@ function signedOut(from: BrowserWindow) {
   if (from !== win && win && !win.isDestroyed() && !new URL(win.webContents.getURL() || APP_URL).pathname.startsWith("/login")) {
     void win.loadURL(APP_URL);
   }
+  // 트레이에만 있는 동안(자동 실행·창 닫음) 로그인이 풀리면 알림이 멈추므로 로그인 화면을 보여 준다
+  if (win && !win.isDestroyed() && !win.isVisible() && revealed.has(win)) showWindow(win);
 }
 
 /** 메인·방·미리보기 창 (웹 화면을 띄우는 창) */
@@ -517,7 +531,7 @@ function createAppWindow(options: BrowserWindowConstructorOptions, url: string):
 
   // 어느 창이든 로그인 화면으로 가면(로그아웃·세션 만료·비밀번호 변경) 다른 창을 닫고 목록 창도 로그인 화면으로
   const onLoginPage = (_event: unknown, target: string) => {
-    if (!isAppUrl(target) || !new URL(target).pathname.startsWith("/login")) return;
+    if (!isLoginUrl(target)) return;
     signedOut(window);
   };
   window.webContents.on("did-navigate", onLoginPage);
@@ -531,6 +545,11 @@ function createAppWindow(options: BrowserWindowConstructorOptions, url: string):
       items.push({ type: "separator" }, { role: "selectAll", label: "전체 선택" });
     } else if (params.selectionText) {
       items.push({ role: "copy", label: "복사" });
+    }
+    // 이미지(첨부 미리보기·메일 본문 등) 우클릭 = 클립보드로 복사. 원본 크기 그대로 복사한다 (확대·축소 무관)
+    if (params.mediaType === "image" && params.hasImageContents) {
+      if (items.length > 0) items.push({ type: "separator" });
+      items.push({ label: "이미지 복사", click: () => window.webContents.copyImageAt(params.x, params.y) });
     }
     if (params.linkURL && /^https?:/i.test(params.linkURL)) {
       items.push({ label: "링크 열기", click: () => openLinkFromApp(params.linkURL) });
@@ -624,7 +643,8 @@ function reveal(window: BrowserWindow) {
   revealed.add(window);
   if (window === win) {
     closeSplash();
-    if (startHidden) return;
+    // 자동 실행은 트레이에만 둔다. 다만 로그인이 풀려 있으면 알림을 받을 수 없으니 로그인 화면을 띄운다
+    if (startHidden && !isLoginUrl(window.webContents.getURL())) return;
     if (readSettings().maximized) window.maximize();
     showWindow(window);
     return;
@@ -1128,7 +1148,7 @@ function registerIpc() {
     if (!fromSettings(event)) return null;
     return {
       ...readPreferences(),
-      openAtLogin: app.getLoginItemSettings({ args: LOGIN_ARGS }).openAtLogin,
+      openAtLogin: launchesAtLogin(),
       version: app.getVersion(),
       packaged: app.isPackaged,
       readyUpdateVersion,
@@ -1142,7 +1162,7 @@ function registerIpc() {
     const preferences = writePreferences(patch);
     for (const window of allWindows()) window.webContents.setZoomFactor(preferences.zoom);
     refreshTray();
-    return { ...preferences, openAtLogin: app.getLoginItemSettings({ args: LOGIN_ARGS }).openAtLogin };
+    return { ...preferences, openAtLogin: launchesAtLogin() };
   });
   // 업무 알림(결재·메일·그 밖의 알림, 메일 받을 주소): 서버 설정이라 목록 창(웹)에 맡긴다 (0.5.3+)
   ipcMain.handle(IPC.settingsAccount, (event, request: { action?: unknown; payload?: unknown }) => {
