@@ -74,7 +74,8 @@ const APP_NAME = "V-WORKS";
  * 웹 화면에 허용하는 권한 (메신저 출처만). 그 외(카메라·마이크·위치·화면 공유 등)는 거부한다.
  * Electron은 따로 막지 않으면 모든 권한 요청을 묻지 않고 허용한다.
  */
-const ALLOWED_PERMISSIONS = new Set(["notifications", "clipboard-sanitized-write", "fullscreen"]);
+/** 웹에 허용하는 권한. geolocation: 사내 IP 밖에서 출퇴근할 때 위치 확인 (Windows 위치 서비스를 쓴다) */
+const ALLOWED_PERMISSIONS = new Set(["notifications", "clipboard-sanitized-write", "fullscreen", "geolocation"]);
 const SURFACE_COLOR = "#ffffff";
 /** 미리보기 화면 배경 (웹 .gw-viewer) */
 const VIEWER_COLOR = "#131313";
@@ -253,8 +254,9 @@ function openExternal(url: string) {
 /**
  * 새 창으로 열려는 링크(채팅 본문 링크·링크 카드는 target=_blank) 처리.
  * - 사내 앱 대화방 주소(/messenger/rooms/{id}·/chat?room={id})는 그 방 창을 연다
- * - 근태·연차·결재·메일·마이페이지 주소는 업무 창으로 연다 (0.5.0+)
- * - 그 밖의 사내 앱 주소(게시판 등)는 기본 브라우저로 연다. 브라우저는 따로 로그인 상태를 가진다
+ * - 업무 메뉴(WORK_PATHS) 주소는 업무 창으로 연다 (0.5.0+)
+ * - 메신저 목록 주소는 목록 창을 앞으로 띄운다
+ * - 그 밖의 사내 앱 주소(관리자 화면 등)는 기본 브라우저로 연다. 브라우저는 따로 로그인 상태를 가진다
  * - 사내 밖 주소는 http·https만 기본 브라우저로 연다
  */
 function openLinkFromApp(target: string) {
@@ -262,10 +264,22 @@ function openLinkFromApp(target: string) {
   const workPath = isAppUrl(target) ? appWorkPathOf(target) : null;
   if (roomId != null) openRoomWindow(roomId);
   else if (workPath != null) openWorkWindow(workPath);
+  else if (isAppUrl(target) && /^\/(messenger|chat)\/?$/.test(new URL(target).pathname)) showWindow(win);
   else openExternal(target);
 }
 
-/** 사내 앱 주소가 업무 메뉴(근태·연차·결재·메일·마이페이지) 화면이면 경로(쿼리 포함), 아니면 null */
+/** 업무 창에 그대로 둘 주소: 업무 메뉴 화면과 로그인·비밀번호 화면 (로그아웃·비밀번호 만료 때 웹이 옮긴다). 사내 밖 주소는 keepInApp 이 따로 본다 */
+function isWorkWindowUrl(url: string): boolean {
+  if (!isAppUrl(url)) return true;
+  if (appWorkPathOf(url) != null) return true;
+  try {
+    return /^\/(login|reset-password|password-change)(\/|$)/.test(new URL(url).pathname);
+  } catch {
+    return false;
+  }
+}
+
+/** 사내 앱 주소가 업무 메뉴(근태·연차·결재·메일·캘린더·업무일지·공지·알림·마이페이지) 화면이면 경로(쿼리 포함), 아니면 null */
 function appWorkPathOf(url: string): string | null {
   let parsed: URL;
   try {
@@ -347,6 +361,7 @@ function keepNotification(notification: Notification) {
 
 /**
  * 업무 창에 열 경로를 사내 주소로 풀어 본다 (".."·인코딩으로 메신저 화면을 가리키지 않게).
+ * 업무 메뉴(WORK_PATHS) 밖 경로는 appWorkPathOf 로 걸러 기본 브라우저로 보낸다
  * @return pathname+search+hash, 사내 주소가 아니거나 채팅 화면이면 null
  */
 function workTargetOf(raw: string): string | null {
@@ -468,7 +483,21 @@ function createAppWindow(options: BrowserWindowConstructorOptions, url: string):
     event.preventDefault();
     openExternal(target);
   };
-  window.webContents.on("will-navigate", (event, target) => keepInApp(event, target));
+  window.webContents.on("will-navigate", (event, target) => {
+    keepInApp(event, target);
+    if (!event.defaultPrevented && window === workWindow && !isWorkWindowUrl(target)) {
+      event.preventDefault();
+      openLinkFromApp(target);
+    }
+  });
+  // 업무 창은 업무 메뉴 화면만: 웹 안 이동(주소만 바꾸는 이동)으로 메뉴 밖 화면에 가면 되돌리고 그 화면은 알맞은 곳에서 연다
+  window.webContents.on("did-navigate-in-page", (_event, target, isMainFrame) => {
+    if (!isMainFrame || window !== workWindow || isWorkWindowUrl(target)) return;
+    openLinkFromApp(target);
+    const history = window.webContents.navigationHistory;
+    if (history.canGoBack()) history.goBack();
+    else void window.loadURL(new URL(WORK_PATHS[0], APP_ORIGIN).href);
+  });
   window.webContents.on("will-redirect", (event, target, _isInPlace, isMainFrame) => {
     if (isMainFrame) keepInApp(event, target);
   });
@@ -988,10 +1017,20 @@ function askMainWindow(action: AccountAction, payload: unknown): Promise<Account
   });
 }
 
-function notificationContent(payload: { title: string; body: string }) {
+/** @param hiddenBody 미리보기를 끈 때 내용 대신 보일 글 (채팅은 "새 메시지가 있습니다.") */
+function notificationContent(payload: { title: string; body: string }, hiddenBody = "새 메시지가 있습니다.") {
   return readPreferences().preview
     ? { title: payload.title, body: payload.body }
-    : { title: APP_NAME, body: "새 메시지가 있습니다." };
+    : { title: APP_NAME, body: hiddenBody };
+}
+
+/** 결재·메일 등 알림을 미리보기 없이 보일 때의 글 (열 화면 경로로 종류를 가린다) */
+function linkAlertBody(workPath: string | null): string {
+  const pathname = workPath?.split(/[?#]/)[0] ?? "";
+  if (/^\/mail(\/|$)/.test(pathname)) return "새 메일이 있습니다.";
+  if (/^\/approvals(\/|$)/.test(pathname)) return "새 결재 알림이 있습니다.";
+  if (/^\/calendar(\/|$)/.test(pathname)) return "새 일정 알림이 있습니다.";
+  return "새 알림이 있습니다.";
 }
 
 function registerIpc() {
@@ -1024,17 +1063,19 @@ function registerIpc() {
     if (win && !win.isDestroyed() && !win.isFocused()) win.flashFrame(true);
     const preferences = readPreferences();
     if (!preferences.notify || !Notification.isSupported()) return;
-    // 사내 앱 안 경로만, 채팅 화면은 업무 창에 띄우지 않는다 (풀어 본 경로로 판단)
-    const target = workTargetOf(payload?.path);
+    // 사내 앱 안 경로만, 채팅 화면은 업무 창에 띄우지 않는다 (풀어 본 경로로 판단).
+    // 업무 메뉴 밖 화면(관리자 등)은 업무 창에 띄우지 않고 기본 브라우저로 연다
+    const normalized = workTargetOf(payload?.path);
+    const target = normalized ? appWorkPathOf(APP_ORIGIN + normalized) : null;
     const notification = new Notification({
-      ...notificationContent(payload),
+      ...notificationContent(payload, linkAlertBody(normalized)),
       icon: iconPath("icon.png"),
       silent: !preferences.sound,
     });
     keepNotification(notification);
     notification.on("click", () => {
-      // 일정·회의 등 업무 메뉴 밖 알림도 업무 창에서 연다 (웹 화면이 뒤로 가기를 그린다)
       if (target) openWorkWindow(target);
+      else if (normalized) openExternal(new URL(normalized, APP_ORIGIN).href);
       else showWindow(win);
     });
     notification.on("close", () => activeNotifications.delete(notification));
