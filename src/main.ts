@@ -43,6 +43,7 @@ import {
   CRASH_RELOAD_LIMIT,
   CRASH_RELOAD_DELAY_MS,
   UPDATE_CHECK_MS,
+  UPDATE_RESTART_DELAY_MS,
   iconPath,
   pagePath,
   pagesUrlPrefix,
@@ -1213,6 +1214,9 @@ function registerIpc() {
   ipcMain.handle(IPC.getVersion, (event) => (fromApp(event) || fromSettings(event) ? app.getVersion() : ""));
   // 내려받아 둔 업데이트 버전 (없으면 null). 웹이 설정 톱니바퀴에 배지를 붙인다 (0.5.1+)
   ipcMain.handle(IPC.getUpdateReady, (event) => (fromApp(event) ? readyUpdateVersion : null));
+  ipcMain.on(IPC.installUpdate, (event) => {
+    if (fromApp(event)) installUpdateNow();
+  });
 
   ipcMain.on(IPC.appReady, (event) => {
     if (!fromApp(event)) return;
@@ -1308,9 +1312,9 @@ function watchIdle() {
 }
 
 /**
- * GitHub Releases 자동 업데이트 (설치본에서만).
- * 내려받기가 끝나면 알림·트레이 메뉴·설정 창으로 "다시 시작해 적용"을 안내한다.
- * 그냥 두어도 종료할 때 설치되지만, 창 닫기는 트레이로 숨김이라 종료가 드물다.
+ * GitHub Releases 자동 업데이트 (설치본에서만). 업데이트는 강제다.
+ * 내려받기가 끝나면 알리고 UPDATE_RESTART_DELAY_MS 뒤 다시 시작해 적용한다 (알림·트레이·웹 화면에서 바로 적용도 된다).
+ * 창 닫기는 트레이로 숨김이라 종료가 드물어, 종료할 때 설치에만 맡기면 옛 버전이 오래 남는다.
  */
 function checkForUpdates() {
   if (!app.isPackaged) return;
@@ -1323,13 +1327,14 @@ function checkForUpdates() {
     }
     const notification = new Notification({
       title: `${APP_NAME} 업데이트`,
-      body: `새 버전 ${info.version}이 준비됐습니다. 이 알림을 누르면 다시 시작해 적용합니다.`,
+      body: `새 버전 ${info.version}으로 업데이트합니다. 1분 뒤 자동으로 다시 시작하며, 이 알림을 누르면 바로 적용합니다.`,
       icon: iconPath("icon.png"),
     });
     keepNotification(notification);
     notification.on("click", installUpdateNow);
     notification.on("close", () => activeNotifications.delete(notification));
     notification.show();
+    setTimeout(installUpdateNow, UPDATE_RESTART_DELAY_MS);
   });
   checkUpdateNow();
   setInterval(checkUpdateNow, UPDATE_CHECK_MS);
@@ -1354,8 +1359,12 @@ async function checkUpdateForSettings(): Promise<{ state: "dev" | "ready" | "lat
   }
 }
 
+let installingUpdate = false;
+
 function installUpdateNow() {
-  if (!readyUpdateVersion) return;
+  // 자동 다시 시작 타이머와 알림·웹 단추가 겹쳐 불러도 한 번만
+  if (!readyUpdateVersion || installingUpdate) return;
+  installingUpdate = true;
   quitting = true;
   autoUpdater.quitAndInstall(true, true);
 }

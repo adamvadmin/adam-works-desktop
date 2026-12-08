@@ -50,8 +50,10 @@ export const ACCOUNT_REQUEST_TIMEOUT_MS = 10_000;
 export const ACCOUNT_ACTIONS = ["get", "update", "mailbox"] as const;
 export type AccountAction = (typeof ACCOUNT_ACTIONS)[number];
 
-/** 자동 업데이트 확인 간격 (새 버전을 내려받으면 다시 시작하라고 안내) */
-export const UPDATE_CHECK_MS = 60 * 60 * 1000;
+/** 자동 업데이트 확인 간격 */
+export const UPDATE_CHECK_MS = 30 * 60 * 1000;
+/** 새 버전을 내려받은 뒤 다시 시작해 적용하기까지 (업데이트는 강제다. 그동안 웹은 업데이트 화면으로 막는다) */
+export const UPDATE_RESTART_DELAY_MS = 60 * 1000;
 
 /** 시작 화면을 띄운 뒤 웹이 준비 신호를 보내지 않아도 목록 창을 띄우는 시간 (이전 웹 호환·느린 네트워크) */
 export const MAIN_REVEAL_FALLBACK_MS = 8_000;
@@ -93,6 +95,7 @@ export const IPC = {
   notifyLink: "desktop:notify-link",
   openWorkWindow: "desktop:open-work-window",
   getUpdateReady: "desktop:get-update-ready",
+  installUpdate: "desktop:install-update",
   updateReady: "desktop:update-ready",
   settingsAccount: "settings:account",
   accountRequest: "desktop:account-request",

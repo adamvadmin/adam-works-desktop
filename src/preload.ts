@@ -36,6 +36,7 @@ const IPC = {
   notifyLink: "desktop:notify-link",
   openWorkWindow: "desktop:open-work-window",
   getUpdateReady: "desktop:get-update-ready",
+  installUpdate: "desktop:install-update",
   updateReady: "desktop:update-ready",
   settingsAccount: "settings:account",
   accountRequest: "desktop:account-request",
@@ -173,6 +174,8 @@ contextBridge.exposeInMainWorld("desktop", {
   // 내려받아 둔 업데이트 (0.5.1+). 설정 톱니바퀴 배지용
   getUpdateReady: () => ipcRenderer.invoke(IPC.getUpdateReady) as Promise<string | null>,
   onUpdateReady: (callback: (version: string) => void) => subscribe<string>(IPC.updateReady, callback),
+  // 내려받아 둔 업데이트를 바로 적용하고 다시 시작 (0.5.7+). 웹의 업데이트 화면 단추
+  installUpdate: () => ipcRenderer.send(IPC.installUpdate),
   setBadge: (count: number) => {
     const value = Math.max(0, Math.floor(Number(count) || 0));
     ipcRenderer.send(IPC.setBadge, { count: value, images: badgeImages(value) });
