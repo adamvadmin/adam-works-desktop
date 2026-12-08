@@ -201,6 +201,7 @@ const savedDownloads = new Map<string, string>();
  */
 function watchDownloads() {
   session.defaultSession.on("will-download", (_event, item, contents) => {
+    revealSaveDialog(item, contents);
     item.once("done", (_doneEvent, state) => {
       if (contents.isDestroyed() || !isAppUrl(contents.getURL())) return;
       const fileName = item.getFilename();
@@ -227,6 +228,64 @@ function watchDownloads() {
       });
     });
   });
+}
+
+/** 저장 위치 창이 열려 있는 다운로드 수 */
+let openSaveDialogs = 0;
+/** 저장 위치 창 때문에 위에 고정을 잠시 푼 창 */
+const unpinnedForSaveDialog = new Set<BrowserWindow>();
+/** 저장 위치 창을 띄우려고 잠시 위에 고정한 창 */
+const pinnedForSaveDialog = new Set<BrowserWindow>();
+
+/**
+ * 저장 위치 창이 위에 고정한 창(목록 창 등) 뒤에 가려지지 않게 한다.
+ * 가려지면 요청한 창은 저장 창 때문에 입력을 받지 않아 멈춘 것처럼 보이고,
+ * 사용자가 저장을 다시 누르면 저장 창이 줄줄이 쌓인다.
+ * 다른 창의 고정을 잠시 풀고 요청한 창을 잠시 고정한다 (저장 창은 그 창에 딸려 함께 위로 온다).
+ * 저장 위치를 고르거나 취소하면 되돌린다
+ */
+function revealSaveDialog(item: Electron.DownloadItem, contents: Electron.WebContents) {
+  if (item.getSavePath()) return;
+  // 기본 제목은 blob 주소다
+  item.setSaveDialogOptions({ title: "다른 이름으로 저장" });
+  const source = contents.isDestroyed() ? null : BrowserWindow.fromWebContents(contents);
+  openSaveDialogs += 1;
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (window !== source && !window.isDestroyed() && window.isAlwaysOnTop()) {
+      window.setAlwaysOnTop(false);
+      unpinnedForSaveDialog.add(window);
+    }
+  }
+  if (source && !source.isDestroyed()) {
+    if (!source.isAlwaysOnTop()) {
+      source.setAlwaysOnTop(true);
+      pinnedForSaveDialog.add(source);
+    }
+    showWindow(source);
+  }
+
+  let closed = false;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    item.removeListener("updated", onUpdated);
+    openSaveDialogs = Math.max(0, openSaveDialogs - 1);
+    if (openSaveDialogs > 0) return;
+    for (const window of pinnedForSaveDialog) {
+      if (!window.isDestroyed()) window.setAlwaysOnTop(false);
+    }
+    pinnedForSaveDialog.clear();
+    for (const window of unpinnedForSaveDialog) {
+      if (!window.isDestroyed()) window.setAlwaysOnTop(true);
+    }
+    unpinnedForSaveDialog.clear();
+  };
+  // 위치를 고르면 저장 경로가 생긴다 (취소하면 done: cancelled)
+  const onUpdated = () => {
+    if (item.getSavePath()) close();
+  };
+  item.on("updated", onUpdated);
+  item.once("done", close);
 }
 
 function isAppUrl(url: string) {
@@ -631,7 +690,9 @@ function createAppWindow(options: BrowserWindowConstructorOptions, url: string):
 }
 
 function windowState(window: BrowserWindow) {
-  return { maximized: window.isMaximized(), pinned: window.isAlwaysOnTop(), focused: window.isFocused() };
+  // 저장 위치 창 때문에 잠시 바꾼 고정은 원래대로 알린다 (핀 단추가 깜빡이지 않게)
+  const pinned = unpinnedForSaveDialog.has(window) || (window.isAlwaysOnTop() && !pinnedForSaveDialog.has(window));
+  return { maximized: window.isMaximized(), pinned, focused: window.isFocused() };
 }
 
 function sendWindowState(window: BrowserWindow) {
@@ -1175,6 +1236,9 @@ function registerIpc() {
   ipcMain.on(IPC.windowSetPinned, (event, pinned: boolean) => {
     const window = controlledWindow(event);
     if (!window) return;
+    // 저장 위치 창이 열려 있는 동안 직접 바꾼 고정은 저장 창이 닫힐 때 되돌리지 않는다
+    unpinnedForSaveDialog.delete(window);
+    pinnedForSaveDialog.delete(window);
     window.setAlwaysOnTop(Boolean(pinned));
     if (window === win) writeSettings({ mainPinned: Boolean(pinned) });
     sendWindowState(window);
