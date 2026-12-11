@@ -17,6 +17,7 @@ import {
   type NativeImage,
 } from "electron";
 import { autoUpdater } from "electron-updater";
+import { readLaunchAtLogin, writeLaunchAtLogin } from "./login-item";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -116,6 +117,8 @@ const forceUnload = new WeakSet<BrowserWindow>();
 // 다른 주소(로컬 개발 등)로 띄우면 설치본과 데이터·중복 실행 잠금·앱 ID를 나눈다.
 // 앱 ID가 같으면 개발 실행 때 띄운 Windows 알림을 눌렀을 때 개발용 electron.exe가 앱 없이 켜진다.
 const isDevTarget = !app.isPackaged && Boolean(process.env.ADAM_WORKS_URL);
+/** 자동 실행 Run 값 이름 = AppUserModelId (예전 Electron 등록과 같은 이름이라 기존 설정이 그대로 이어진다) */
+const loginItemName = isDevTarget ? `${APP_USER_MODEL_ID}.dev` : APP_USER_MODEL_ID;
 if (isDevTarget) {
   app.setPath("userData", `${app.getPath("userData")}-dev`);
 }
@@ -128,7 +131,7 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on("second-instance", () => showWindow(win));
-  app.setAppUserModelId(isDevTarget ? `${APP_USER_MODEL_ID}.dev` : APP_USER_MODEL_ID);
+  app.setAppUserModelId(loginItemName);
   app.whenReady().then(start);
 }
 
@@ -475,11 +478,11 @@ function confirmLeave(window: BrowserWindow): boolean {
  * @param from 로그인 화면으로 간 창
  */
 /**
- * Windows 시작 시 실제로 실행되는지. 작업 관리자 "시작 앱"에서 끄면 등록(Run)은 남고 실행만 막히므로
- * openAtLogin 대신 executableWillLaunchAtLogin 으로 본다. 켜기(setLoginItemSettings)는 그 막힘도 함께 푼다
+ * Windows 시작 시 실제로 실행되는지. 작업 관리자 "시작 앱"에서 끄면 등록(Run)은 남고 실행만 막히므로 그 기록까지 본다.
+ * 켜기는 그 막힘도 함께 푼다 (login-item.ts: 한글 경로라 Electron 기능 대신 레지스트리를 직접 쓴다)
  */
 function launchesAtLogin() {
-  return app.getLoginItemSettings({ args: LOGIN_ARGS }).executableWillLaunchAtLogin;
+  return readLaunchAtLogin(loginItemName);
 }
 
 function isLoginUrl(url: string) {
@@ -1266,7 +1269,7 @@ function registerIpc() {
   ipcMain.handle(IPC.settingsSet, (event, patch: Record<string, unknown>) => {
     if (!fromSettings(event) || patch == null || typeof patch !== "object") return null;
     if (typeof patch.openAtLogin === "boolean") {
-      app.setLoginItemSettings({ openAtLogin: patch.openAtLogin, args: LOGIN_ARGS });
+      writeLaunchAtLogin(loginItemName, process.execPath, LOGIN_ARGS, patch.openAtLogin);
     }
     const preferences = writePreferences(patch);
     for (const window of allWindows()) window.webContents.setZoomFactor(preferences.zoom);
