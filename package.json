@@ -1,5 +1,6 @@
 {
   "name": "adam-works-desktop",
+  "engines": { "node": ">=24 <25" },
   "productName": "V WORKS 메신저",
   "version": "0.5.8",
   "description": "V WORKS 채팅 전용 PC 프로그램 (works.adamv.kr/messenger 원격 로드)",
