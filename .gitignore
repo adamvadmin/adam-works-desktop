@@ -4,3 +4,21 @@ release/
 build/icons/
 *.log
 build/installer/
+
+# BEGIN adam-common (원본: command-center\06. AI 지침\07. 점검 결과)
+.env
+.env.*
+!.env.example
+*.log
+hs_err_pid*.log
+*.bak
+*.pem
+*.jks
+*.p12
+.claude/settings.local.json
+.bkit/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+# END adam-common
