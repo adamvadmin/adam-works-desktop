@@ -93,6 +93,7 @@ export const IPC = {
   downloadOpen: "desktop:download-open",
   downloadShow: "desktop:download-show",
   notifyLink: "desktop:notify-link",
+  clearRoomNotification: "desktop:clear-room-notification",
   openWorkWindow: "desktop:open-work-window",
   getUpdateReady: "desktop:get-update-ready",
   installUpdate: "desktop:install-update",

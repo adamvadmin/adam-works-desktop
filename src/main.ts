@@ -111,6 +111,16 @@ let idle = false;
 let readyUpdateVersion: string | null = null;
 // 알림 객체는 닫힐 때까지 참조를 잡아 둔다 (GC되면 클릭 이벤트가 사라진다). 너무 쌓이면 오래된 것부터 놓는다
 const activeNotifications = new Set<Notification>();
+/** 방마다 지금 떠 있는 채팅 알림 하나 — 새 알림은 이전 것을 바꿔 끼워 알림이 줄 서서 쌓이지 않게 */
+const roomNotifications = new Map<number, Notification>();
+
+function closeRoomNotification(roomId: number) {
+  const shown = roomNotifications.get(roomId);
+  if (!shown) return;
+  roomNotifications.delete(roomId);
+  activeNotifications.delete(shown);
+  shown.close();
+}
 // 묻지 않고 화면을 떠나게 할 창 (로그아웃으로 닫거나, 이미 나가기를 고른 이동)
 const forceUnload = new WeakSet<BrowserWindow>();
 
@@ -1118,8 +1128,19 @@ function registerIpc() {
       if (Number.isFinite(payload.roomId)) openRoomWindow(payload.roomId);
       else showWindow(win);
     });
-    notification.on("close", () => activeNotifications.delete(notification));
+    notification.on("close", () => {
+      activeNotifications.delete(notification);
+      if (roomNotifications.get(payload.roomId) === notification) roomNotifications.delete(payload.roomId);
+    });
+    closeRoomNotification(payload.roomId);
+    roomNotifications.set(payload.roomId, notification);
     notification.show();
+  });
+
+  // 다른 기기(웹·앱)에서 그 방을 읽었으면 남아 있는 알림을 지운다
+  ipcMain.on(IPC.clearRoomNotification, (event, roomId: number) => {
+    if (!fromMainWindow(event) || !Number.isFinite(roomId)) return;
+    closeRoomNotification(roomId);
   });
 
   // 결재·메일 등 알림 (0.5.0+). 누르면 업무 창에서 그 화면을 연다 (경로가 없으면 목록 창)

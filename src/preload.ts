@@ -34,6 +34,7 @@ const IPC = {
   downloadOpen: "desktop:download-open",
   downloadShow: "desktop:download-show",
   notifyLink: "desktop:notify-link",
+  clearRoomNotification: "desktop:clear-room-notification",
   openWorkWindow: "desktop:open-work-window",
   getUpdateReady: "desktop:get-update-ready",
   installUpdate: "desktop:install-update",
@@ -153,6 +154,8 @@ contextBridge.exposeInMainWorld("desktop", {
       body: String(notification.body).slice(0, 500),
       roomId: Number(notification.roomId),
     }),
+  // 그 방 알림을 알림 센터에서 지운다 (다른 기기에서 읽었을 때)
+  clearRoomNotification: (roomId: number) => ipcRenderer.send(IPC.clearRoomNotification, Number(roomId)),
   // 결재·메일 등 알림 (0.5.0+). 누르면 업무 창에서 그 화면을 연다
   notifyLink: (notification: { title: string; body: string; path: string }) =>
     ipcRenderer.send(IPC.notifyLink, {
