@@ -509,6 +509,7 @@ function signedOut(from: BrowserWindow) {
   // 알림창에 남은 앞 사람의 알림은 눌러도 아무것도 열지 않는다
   for (const notification of activeNotifications) notification.removeAllListeners("click");
   activeNotifications.clear();
+  for (const roomId of [...roomNotifications.keys()]) closeRoomNotification(roomId);
   if (from !== win && win && !win.isDestroyed() && !new URL(win.webContents.getURL() || APP_URL).pathname.startsWith("/login")) {
     void win.loadURL(APP_URL);
   }
@@ -1128,10 +1129,9 @@ function registerIpc() {
       if (Number.isFinite(payload.roomId)) openRoomWindow(payload.roomId);
       else showWindow(win);
     });
-    notification.on("close", () => {
-      activeNotifications.delete(notification);
-      if (roomNotifications.get(payload.roomId) === notification) roomNotifications.delete(payload.roomId);
-    });
+    // Windows는 팝업이 시간이 지나 알림 센터로 들어갈 때도 close를 보낸다. 방 알림(roomNotifications)은 그대로 잡고 있어야
+    // 다음 알림이 바꿔 끼우고 읽었을 때 알림 센터에서 지울 수 있다
+    notification.on("close", () => activeNotifications.delete(notification));
     closeRoomNotification(payload.roomId);
     roomNotifications.set(payload.roomId, notification);
     notification.show();
