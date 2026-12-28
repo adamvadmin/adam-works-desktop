@@ -32,6 +32,7 @@ import {
   NEW_ROOM_URL,
   inviteUrl,
   roomInfoUrl,
+  NOT_WORK_PATH,
   RELOAD_RETRY_MS,
   ROOM_REVEAL_FALLBACK_MS,
   ROOM_WINDOW_CASCADE_PX,
@@ -52,8 +53,9 @@ import {
   pagesUrlPrefix,
   roomUrl,
   viewerUrl,
-  WORK_MIN_SIZE,
-  WORK_PATHS,
+  WORK_HOME_PATH,
+  WORK_SIZE,
+  WORK_WINDOW_CASCADE_PX,
   ACCOUNT_ACTIONS,
   ACCOUNT_REQUEST_TIMEOUT_MS,
   type AccountAction,
@@ -93,8 +95,10 @@ let splash: BrowserWindow | null = null;
 let settingsWindow: BrowserWindow | null = null;
 /** 첨부 미리보기 창 (하나만 두고, 다른 첨부를 열면 내용을 바꾼다) */
 let viewerWindow: BrowserWindow | null = null;
-// 업무 창 (근태·연차·결재·메일·마이페이지, 0.5.0+)
+/** 업무 창 (0.5.0+). 메신저·알림에서 여는 화면은 이 창에 띄운다 */
 let workWindow: BrowserWindow | null = null;
+/** 업무 창 모두 — 업무 창에서 "새 창"으로 연 화면(웹의 새 탭)까지 */
+const workWindows = new Set<BrowserWindow>();
 /** 도구 창: 새 대화·방 정보·초대 (종류마다 하나, 다른 방이면 내용을 바꾼다) */
 type ToolKind = "new-room" | "room-info" | "invite";
 const toolWindows = new Map<ToolKind, BrowserWindow>();
@@ -359,21 +363,21 @@ function openExternal(url: string) {
 /**
  * 새 창으로 열려는 링크(채팅 본문 링크·링크 카드는 target=_blank) 처리.
  * - 사내 앱 대화방 주소(/messenger/rooms/{id}·/chat?room={id})는 그 방 창을 연다
- * - 업무 메뉴(WORK_PATHS) 주소는 업무 창으로 연다 (0.5.0+)
  * - 메신저 목록 주소는 목록 창을 앞으로 띄운다
- * - 그 밖의 사내 앱 주소(관리자 화면 등)는 기본 브라우저로 연다. 브라우저는 따로 로그인 상태를 가진다
+ * - 그 밖의 사내 앱 주소는 업무 창으로 연다 (업무 창에서 눌렀으면 웹의 새 탭처럼 새 업무 창)
  * - 사내 밖 주소는 http·https만 기본 브라우저로 연다
  */
-function openLinkFromApp(target: string) {
+function openLinkFromApp(target: string, from?: BrowserWindow) {
   const roomId = isAppUrl(target) ? appRoomIdOf(target) : null;
   const workPath = isAppUrl(target) ? appWorkPathOf(target) : null;
   if (roomId != null) openRoomWindow(roomId);
+  else if (workPath != null && from && workWindows.has(from)) createWorkWindow(workPath, from);
   else if (workPath != null) openWorkWindow(workPath);
   else if (isAppUrl(target) && /^\/(messenger|chat)\/?$/.test(new URL(target).pathname)) showWindow(win);
   else openExternal(target);
 }
 
-/** 업무 창에 그대로 둘 주소: 업무 메뉴 화면과 로그인·비밀번호 화면 (로그아웃·비밀번호 만료 때 웹이 옮긴다). 사내 밖 주소는 keepInApp 이 따로 본다 */
+/** 업무 창에 그대로 둘 주소: 메신저가 아닌 사내 화면과 로그인·비밀번호 화면 (로그아웃·비밀번호 만료 때 웹이 옮긴다). 사내 밖 주소는 keepInApp 이 따로 본다 */
 function isWorkWindowUrl(url: string): boolean {
   if (!isAppUrl(url)) return true;
   if (appWorkPathOf(url) != null) return true;
@@ -384,7 +388,7 @@ function isWorkWindowUrl(url: string): boolean {
   }
 }
 
-/** 사내 앱 주소가 업무 메뉴(근태·연차·결재·메일·캘린더·업무일지·공지·알림·마이페이지) 화면이면 경로(쿼리 포함), 아니면 null */
+/** 사내 앱 주소가 업무 창에서 여는 화면이면 경로(쿼리 포함), 아니면 null */
 function appWorkPathOf(url: string): string | null {
   let parsed: URL;
   try {
@@ -392,12 +396,12 @@ function appWorkPathOf(url: string): string | null {
   } catch {
     return null;
   }
-  const hit = WORK_PATHS.some((base) => parsed.pathname === base || parsed.pathname.startsWith(`${base}/`));
-  return hit ? parsed.pathname + parsed.search + parsed.hash : null;
+  if (parsed.origin !== APP_ORIGIN || NOT_WORK_PATH.test(parsed.pathname)) return null;
+  return parsed.pathname + parsed.search + parsed.hash;
 }
 
 /**
- * 업무 창(근태·연차·결재·메일·마이페이지) 열기. 하나만 두고, 이미 열려 있으면 그 화면으로 옮겨 앞으로 띄운다.
+ * 메신저·알림에서 업무 창 열기. 이미 열려 있으면 그 화면으로 옮겨 앞으로 띄운다.
  * 메신저 목록 창은 채팅 전용으로 작게 두고, 업무는 넓은 창에서 웹 화면을 그대로 쓴다.
  * @param workPath 열 웹 경로 (/approvals/42 등)
  */
@@ -417,26 +421,64 @@ function openWorkWindow(workPath: string) {
     showWindow(workWindow);
     return;
   }
-  const area = screen.getDisplayMatching(win && !win.isDestroyed() ? win.getBounds() : screen.getPrimaryDisplay().bounds).workArea;
-  const width = Math.min(WORK_MIN_SIZE.width, area.width);
-  const height = Math.min(WORK_MIN_SIZE.height, area.height);
+  workWindow = createWorkWindow(workPath);
+}
+
+/**
+ * 업무 창 하나를 만든다.
+ * @param from 새 창을 연 업무 창 — 같은 크기로 조금 비켜 놓는다
+ */
+function createWorkWindow(workPath: string, from?: BrowserWindow): BrowserWindow {
+  const base = from ?? win;
+  const area = screen.getDisplayMatching(base && !base.isDestroyed() ? base.getBounds() : screen.getPrimaryDisplay().bounds).workArea;
+  const near = from && !from.isDestroyed() ? from.getNormalBounds() : null;
+  const width = Math.min(near?.width ?? WORK_SIZE.width, area.width);
+  const height = Math.min(near?.height ?? WORK_SIZE.height, area.height);
+  const place = (start: number, room: number, size: number, beside?: number) =>
+    beside == null ? Math.round(start + (room - size) / 2) : Math.max(start, Math.min(beside + WORK_WINDOW_CASCADE_PX, start + room - size));
   const window = createAppWindow(
     {
       width,
       height,
-      x: Math.round(area.x + (area.width - width) / 2),
-      y: Math.round(area.y + (area.height - height) / 2),
+      x: place(area.x, area.width, width, near?.x),
+      y: place(area.y, area.height, height, near?.y),
       minWidth: 720,
       minHeight: 520,
       title: APP_NAME,
     },
-    url,
+    new URL(workPath, APP_ORIGIN).href,
   );
-  workWindow = window;
+  workWindows.add(window);
   setTimeout(() => reveal(window), ROOM_REVEAL_FALLBACK_MS);
   window.on("closed", () => {
-    if (workWindow === window) workWindow = null;
+    workWindows.delete(window);
+    // 다른 업무 창이 남아 있으면 다음부터 그 창에 띄운다
+    if (workWindow === window) workWindow = [...workWindows].at(-1) ?? null;
   });
+  // 마우스 옆 단추(뒤로·앞으로)
+  window.on("app-command", (_event, command) => {
+    if (command === "browser-backward") goInHistory(window, "back");
+    else if (command === "browser-forward") goInHistory(window, "forward");
+  });
+  return window;
+}
+
+/** 업무 창 뒤로·앞으로 (브라우저와 같게. 작성 중이면 웹의 이탈 막기가 먼저 묻는다) */
+function goInHistory(window: BrowserWindow, to: "back" | "forward") {
+  const history = window.webContents.navigationHistory;
+  if (to === "back" && history.canGoBack()) history.goBack();
+  if (to === "forward" && history.canGoForward()) history.goForward();
+}
+
+/** 업무 창에서 브라우저처럼 쓰는 단축키: Alt+←·→ 뒤로·앞으로, F5·Ctrl+R 새로고침, Ctrl+P 인쇄. 처리했으면 true */
+function handleWorkShortcut(window: BrowserWindow, input: Electron.Input): boolean {
+  if (!workWindows.has(window)) return false;
+  if (input.alt && !input.control && !input.shift && input.code === "ArrowLeft") goInHistory(window, "back");
+  else if (input.alt && !input.control && !input.shift && input.code === "ArrowRight") goInHistory(window, "forward");
+  else if (input.code === "F5" || (input.control && !input.alt && !input.shift && input.code === "KeyR")) window.webContents.reload();
+  else if (input.control && !input.alt && !input.shift && input.code === "KeyP") window.webContents.print();
+  else return false;
+  return true;
 }
 
 /** 사내 앱 주소가 대화방이면 방 ID, 아니면 null */
@@ -466,7 +508,6 @@ function keepNotification(notification: Notification) {
 
 /**
  * 업무 창에 열 경로를 사내 주소로 풀어 본다 (".."·인코딩으로 메신저 화면을 가리키지 않게).
- * 업무 메뉴(WORK_PATHS) 밖 경로는 appWorkPathOf 로 걸러 기본 브라우저로 보낸다
  * @return pathname+search+hash, 사내 주소가 아니거나 채팅 화면이면 null
  */
 function workTargetOf(raw: string): string | null {
@@ -551,7 +592,7 @@ function signedOut(from: BrowserWindow) {
 
 /** 메인·방·미리보기 창 (웹 화면을 띄우는 창) */
 function allWindows(): BrowserWindow[] {
-  return [win, ...roomWindows.values(), viewerWindow, workWindow, ...toolWindows.values()].filter((w): w is BrowserWindow => w != null && !w.isDestroyed());
+  return [win, ...roomWindows.values(), viewerWindow, ...workWindows, ...toolWindows.values()].filter((w): w is BrowserWindow => w != null && !w.isDestroyed());
 }
 
 /** 제목 표시줄 없는 창의 공통 설정. 창 테두리·그림자·Windows 11 둥근 모서리·크기 조절은 유지된다 */
@@ -591,18 +632,18 @@ function createAppWindow(options: BrowserWindowConstructorOptions, url: string):
   };
   window.webContents.on("will-navigate", (event, target) => {
     keepInApp(event, target);
-    if (!event.defaultPrevented && window === workWindow && !isWorkWindowUrl(target)) {
+    if (!event.defaultPrevented && workWindows.has(window) && !isWorkWindowUrl(target)) {
       event.preventDefault();
       openLinkFromApp(target);
     }
   });
-  // 업무 창은 업무 메뉴 화면만: 웹 안 이동(주소만 바꾸는 이동)으로 메뉴 밖 화면에 가면 되돌리고 그 화면은 알맞은 곳에서 연다
+  // 채팅은 메신저 창이 맡는다: 업무 창이 웹 안 이동(주소만 바꾸는 이동)으로 채팅에 가면 되돌리고 메신저 창을 연다
   window.webContents.on("did-navigate-in-page", (_event, target, isMainFrame) => {
-    if (!isMainFrame || window !== workWindow || isWorkWindowUrl(target)) return;
+    if (!isMainFrame || !workWindows.has(window) || isWorkWindowUrl(target)) return;
     openLinkFromApp(target);
     const history = window.webContents.navigationHistory;
     if (history.canGoBack()) history.goBack();
-    else void window.loadURL(new URL(WORK_PATHS[0], APP_ORIGIN).href);
+    else void window.loadURL(new URL(WORK_HOME_PATH, APP_ORIGIN).href);
   });
   window.webContents.on("will-redirect", (event, target, _isInPlace, isMainFrame) => {
     if (isMainFrame) keepInApp(event, target);
@@ -626,9 +667,9 @@ function createAppWindow(options: BrowserWindowConstructorOptions, url: string):
     }
     if (confirmLeave(window)) event.preventDefault();
   });
-  // 새 창은 열지 않는다. 대화방 주소는 방 창, 나머지는 기본 브라우저로 (openLinkFromApp)
+  // 웹이 직접 새 창을 띄우지는 않는다. 주소에 맞는 창(방·목록·업무)이나 기본 브라우저로 연다 (openLinkFromApp)
   window.webContents.setWindowOpenHandler(({ url: target }) => {
-    openLinkFromApp(target);
+    openLinkFromApp(target, window);
     return { action: "deny" };
   });
 
@@ -694,6 +735,10 @@ function createAppWindow(options: BrowserWindowConstructorOptions, url: string):
     }
     if (params.linkURL && /^https?:/i.test(params.linkURL)) {
       items.push({ label: "링크 열기", click: () => openLinkFromApp(params.linkURL) });
+      const workPath = appWorkPathOf(params.linkURL);
+      if (workPath != null && workWindows.has(window)) {
+        items.push({ label: "새 창으로 열기", click: () => createWorkWindow(workPath, window) });
+      }
     }
     if (items.length > 0) Menu.buildFromTemplate(items).popup({ window });
   });
@@ -701,7 +746,12 @@ function createAppWindow(options: BrowserWindowConstructorOptions, url: string):
   // Ctrl+W = 창 닫기. 개발 실행에서만 Ctrl+Shift+I 개발자 도구.
   // 한글 입력 상태에서는 key가 "ㅈ"이 되므로 자판 위치(code)로 본다
   window.webContents.on("before-input-event", (event, input) => {
-    if (input.type !== "keyDown" || !input.control) return;
+    if (input.type !== "keyDown") return;
+    if (handleWorkShortcut(window, input)) {
+      event.preventDefault();
+      return;
+    }
+    if (!input.control) return;
     if (input.code === "KeyW" && !input.shift && !input.alt) {
       event.preventDefault();
       window.close();
@@ -1187,8 +1237,7 @@ function registerIpc() {
     if (win && !win.isDestroyed() && !win.isFocused()) win.flashFrame(true);
     const preferences = readPreferences();
     if (!preferences.notify || !Notification.isSupported()) return;
-    // 사내 앱 안 경로만, 채팅 화면은 업무 창에 띄우지 않는다 (풀어 본 경로로 판단).
-    // 업무 메뉴 밖 화면(관리자 등)은 업무 창에 띄우지 않고 기본 브라우저로 연다
+    // 사내 앱 안 경로만, 채팅 화면은 업무 창에 띄우지 않는다 (풀어 본 경로로 판단)
     const normalized = workTargetOf(payload?.path);
     const target = normalized ? appWorkPathOf(APP_ORIGIN + normalized) : null;
     const notification = new Notification({
@@ -1206,7 +1255,7 @@ function registerIpc() {
     notification.show();
   });
 
-  // 목록 창 왼쪽 업무 메뉴 → 업무 창 (0.5.0+). 업무 메뉴 경로만 받는다
+  // 목록 창 왼쪽 업무 단추 → 업무 창 (0.5.0+)
   ipcMain.on(IPC.openWorkWindow, (event, workPath: string) => {
     if (!fromApp(event) || typeof workPath !== "string") return;
     const normalized = workTargetOf(workPath);

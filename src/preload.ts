@@ -45,8 +45,11 @@ const IPC = {
   accountResponse: "desktop:account-response",
 } as const;
 
-/** 업무 창에서 열 수 있는 화면 (config.ts WORK_PATHS 와 같은 값). 웹은 여기 있는 메뉴만 보여 준다 (0.5.3+) */
-const WORK_PATHS = Object.freeze(["/attendance", "/leave", "/approvals", "/mail", "/calendar", "/worklog", "/board/notice", "/notifications", "/me"]);
+/**
+ * 업무 창에서 열 수 있는 화면. "/" 는 메신저를 뺀 모든 사내 화면이라는 뜻이다 (다음 버전+, 웹에 화면이 늘어도 고치지 않는다).
+ * 앞의 메뉴들은 "/" 를 모르는 이전 웹이 업무 메뉴를 그릴 때 쓴다
+ */
+const WORK_PATHS = Object.freeze(["/", "/attendance", "/leave", "/approvals", "/mail", "/calendar", "/worklog", "/board/notice", "/notifications", "/me"]);
 
 /** 웹(목록 창)이 맡는 계정 설정 동작. 설정 창 요청을 메인 프로세스가 목록 창에만 보낸다 (0.5.3+) */
 type AccountProvider = Partial<Record<"get" | "update" | "mailbox", (payload: unknown) => Promise<unknown>>>;

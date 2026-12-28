@@ -107,14 +107,15 @@ export const IPC = {
   accountResponse: "desktop:account-response",
 } as const;
 
-/**
- * 업무 창에서 여는 화면 경로 (웹 adam-works-fe/src/lib/desktop-work.ts 와 맞춘다). preload.ts WORK_PATHS 와 같은 값.
- * 연차는 0.5.3+, 캘린더·업무일지·공지·알림은 0.5.4+ (안드로이드 앱과 같은 범위)
- */
-export const WORK_PATHS = ["/attendance", "/leave", "/approvals", "/mail", "/calendar", "/worklog", "/board/notice", "/notifications", "/me"] as const;
+/** 업무 창에서 여는 첫 화면 */
+export const WORK_HOME_PATH = "/home";
+/** 업무 창에 두지 않는 화면: 메신저(목록·방 창이 맡는다)와 로그인·비밀번호 화면(업무 창 안에서 옮겨 갈 때만 그대로 둔다) */
+export const NOT_WORK_PATH = /^\/(chat\/?$|(messenger|login|reset-password|password-change)(\/|$))/;
 
-/** 업무 창 처음 크기 (결재 문서·메일 본문이 보이게, 화면보다 크면 화면에 맞춘다) */
-export const WORK_MIN_SIZE = { width: 1180, height: 760 } as const;
+/** 업무 창 처음 크기 (웹 사이드바가 펼쳐지는 폭 1280 이상, 화면보다 크면 화면에 맞춘다) */
+export const WORK_SIZE = { width: 1360, height: 860 } as const;
+/** 업무 창에서 새 창을 열 때 겹치지 않게 비켜 놓는 간격 */
+export const WORK_WINDOW_CASCADE_PX = 32;
 
 /** 받은 파일 중 바로 열어도 되는 형식 (그 밖은 실행 파일일 수 있어 폴더만 보여 준다). 매크로가 든 Office 파일(docm·xlsm 등)은 빼 둔다 */
 export const SAFE_OPEN_EXTENSIONS = new Set([
