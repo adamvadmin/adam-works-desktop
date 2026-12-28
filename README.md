@@ -50,7 +50,8 @@
 - 업무 창은 웹과 같은 사이드바·제목 줄을 쓴다 (웹 `AppShell` framed). 채팅 메뉴·링크를 누르면 메신저 창이 열리고, 채팅 알림·작업표시줄 배지는 목록 창만 맡는다.
 - 결재 등 알림(`/user/queue/notifications`)과 새 메일(`/user/queue/mail`, BE docs/push/push.api.md)을 Windows 알림으로 띄우고, 누르면 업무 창에서 그 화면을 연다 (`notifyLink`).
 - 채팅 링크 등으로 사내 주소를 열면 업무 창으로 연다. 업무 창 안에서 새 탭으로 여는 링크(가운데 단추·Ctrl+누르기, 우클릭 "새 창으로 열기")는 새 업무 창으로 연다.
-- 브라우저처럼: Alt+←·→·마우스 옆 단추 = 뒤로·앞으로, F5·Ctrl+R = 새로고침, Ctrl+P = 인쇄 (업무 창만).
+- 브라우저처럼: Alt+←·→·마우스 옆 단추 = 뒤로·앞으로, F5·Ctrl+R = 새로고침, Ctrl+P = 인쇄, Ctrl+F = 화면에서 찾기 (업무 창만).
+- 화면에서 찾기 막대(`pages/find.html`, `src/find-bar.ts`)는 웹 화면 위에 따로 띄운다 (Enter·Shift+Enter = 다음·이전, Esc = 닫기). 다른 화면으로 가면 닫힌다. 메신저 창의 Ctrl+F는 웹의 목록·대화 검색이다.
 - 업무 창을 닫으면 그냥 닫힌다 (트레이로 숨기는 것은 목록 창만).
 - 메일 쓰기·기안 중에 업무 창을 닫거나 다른 화면으로 옮기면 "작성 중인 내용이 있습니다" 확인 창을 띄운다 (웹의 이탈 막기를 Electron이 묻지 않고 막기만 하므로 `will-prevent-unload`에서 직접 묻는다). 종료·로그아웃 중에는 묻지 않는다.
 - 어느 창이든 로그인 화면으로 가면(로그아웃·세션 만료·비밀번호 변경) 다른 창을 닫고 목록 창도 로그인 화면으로 보낸다.
@@ -81,9 +82,10 @@
 |---|---|
 | `src/main.ts` | 창(목록·방·시작·설정), 트레이 상주, 중복 실행 방지, 알림·배지·깜빡임·창 버튼 IPC, 단축키, 자리비움 감지, 자동 업데이트 |
 | `src/preload.ts` | 웹·로컬 화면에 `window.desktop` 노출 (웹 타입: `adam-works-fe/src/lib/chat/desktop.ts`) |
+| `src/find-bar.ts`·`src/find-preload.ts` | 업무 창 글자 찾기 막대 |
 | `src/config.ts` | 불러올 주소·IPC 채널·주기 |
 | `src/window-state.ts` | 창 위치·크기·항상 위, 설정값 저장 (`userData/settings.json`) |
-| `pages/` | 앱 안 로컬 화면 (시작·연결 대기·설정) |
+| `pages/` | 앱 안 로컬 화면 (시작·연결 대기·설정·찾기 막대) |
 | `build/installer.nsh` | 설치 마법사 추가 설정 (UTF-8 BOM) |
 | `scripts/make-icons.mjs` | 아이콘 PNG·설치 화면 BMP 생성 (`build/icons`·`build/installer`, 커밋하지 않음) |
 

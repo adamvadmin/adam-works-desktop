@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src file:; style-src file: 'unsafe-inline'" />
+    <title>화면에서 찾기 - V-WORKS</title>
+    <link rel="stylesheet" href="common.css" />
+    <style>
+      body {
+        overflow: hidden;
+        padding: 6px 10px 14px;
+        background: transparent;
+      }
+
+      form {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        height: 44px;
+        padding: 0 6px 0 14px;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        background: var(--surface);
+        box-shadow: 0 4px 10px rgb(15 23 42 / 0.12);
+      }
+
+      input {
+        flex: 1;
+        min-width: 0;
+        border: 0;
+        outline: 0;
+        background: transparent;
+        color: var(--text);
+        font: inherit;
+        font-size: 14px;
+        user-select: text;
+      }
+
+      input::placeholder {
+        color: var(--muted);
+      }
+
+      output {
+        flex-shrink: 0;
+        padding: 0 8px;
+        color: var(--muted);
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+      }
+
+      button {
+        display: inline-flex;
+        flex-shrink: 0;
+        align-items: center;
+        justify-content: center;
+        width: 30px;
+        height: 30px;
+        padding: 0;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--muted);
+      }
+
+      button[hidden] {
+        display: none;
+      }
+
+      button:hover {
+        background: var(--bg);
+        color: var(--text);
+      }
+
+      button:focus-visible {
+        outline: 2px solid var(--text);
+        outline-offset: -2px;
+      }
+
+      button svg {
+        width: 16px;
+        height: 16px;
+      }
+    </style>
+  </head>
+  <body>
+    <form role="search">
+      <input type="text" placeholder="화면에서 찾기" aria-label="화면에서 찾기" autocomplete="off" />
+      <output aria-live="polite"></output>
+      <button type="button" data-step="previous" aria-label="이전 결과" title="이전 결과 (Shift+Enter)" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 15 6-6 6 6" /></svg>
+      </button>
+      <button type="button" data-step="next" aria-label="다음 결과" title="다음 결과 (Enter)" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+      </button>
+      <button type="button" data-close aria-label="찾기 닫기" title="닫기 (Esc)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+      </button>
+    </form>
+    <script src="find.js"></script>
+  </body>
+</html>

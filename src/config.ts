@@ -105,6 +105,10 @@ export const IPC = {
   settingsAccount: "settings:account",
   accountRequest: "desktop:account-request",
   accountResponse: "desktop:account-response",
+  findOpen: "find:open",
+  findQuery: "find:query",
+  findResult: "find:result",
+  findClose: "find:close",
 } as const;
 
 /** 업무 창에서 여는 첫 화면 */
@@ -116,6 +120,8 @@ export const NOT_WORK_PATH = /^\/(chat\/?$|(messenger|login|reset-password|passw
 export const WORK_SIZE = { width: 1360, height: 860 } as const;
 /** 업무 창에서 새 창을 열 때 겹치지 않게 비켜 놓는 간격 */
 export const WORK_WINDOW_CASCADE_PX = 32;
+/** 업무 창 글자 찾기 막대(Ctrl+F) 크기(그림자 여백 포함)와 자리. titleBarHeight 는 웹 제목 줄 높이 */
+export const FIND_BAR = { width: 380, height: 64, right: 12, titleBarHeight: 32 } as const;
 
 /** 받은 파일 중 바로 열어도 되는 형식 (그 밖은 실행 파일일 수 있어 폴더만 보여 준다). 매크로가 든 Office 파일(docm·xlsm 등)은 빼 둔다 */
 export const SAFE_OPEN_EXTENSIONS = new Set([

@@ -17,6 +17,7 @@ import {
   type NativeImage,
 } from "electron";
 import { autoUpdater } from "electron-updater";
+import { openFindBar } from "./find-bar";
 import { readLaunchAtLogin, writeLaunchAtLogin } from "./login-item";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
@@ -470,15 +471,42 @@ function goInHistory(window: BrowserWindow, to: "back" | "forward") {
   if (to === "forward" && history.canGoForward()) history.goForward();
 }
 
-/** 업무 창에서 브라우저처럼 쓰는 단축키: Alt+←·→ 뒤로·앞으로, F5·Ctrl+R 새로고침, Ctrl+P 인쇄. 처리했으면 true */
+/** 업무 창에서 브라우저처럼 쓰는 단축키: Alt+←·→ 뒤로·앞으로, F5·Ctrl+R 새로고침, Ctrl+P 인쇄, Ctrl+F 글자 찾기. 처리했으면 true */
 function handleWorkShortcut(window: BrowserWindow, input: Electron.Input): boolean {
   if (!workWindows.has(window)) return false;
   if (input.alt && !input.control && !input.shift && input.code === "ArrowLeft") goInHistory(window, "back");
   else if (input.alt && !input.control && !input.shift && input.code === "ArrowRight") goInHistory(window, "forward");
   else if (input.code === "F5" || (input.control && !input.alt && !input.shift && input.code === "KeyR")) window.webContents.reload();
   else if (input.control && !input.alt && !input.shift && input.code === "KeyP") window.webContents.print();
+  else if (input.control && !input.alt && !input.shift && input.code === "KeyF") openFindBar(window, handleKeyDown);
   else return false;
   return true;
+}
+
+/**
+ * 창 단축키. Ctrl+W = 창 닫기. 개발 실행에서만 Ctrl+Shift+I 개발자 도구.
+ * 한글 입력 상태에서는 key가 "ㅈ"이 되므로 자판 위치(code)로 본다
+ */
+function handleKeyDown(window: BrowserWindow, event: Electron.Event, input: Electron.Input) {
+  if (input.type !== "keyDown") return;
+  if (handleWorkShortcut(window, input)) {
+    event.preventDefault();
+    return;
+  }
+  if (!input.control) return;
+  if (input.code === "KeyW" && !input.shift && !input.alt) {
+    event.preventDefault();
+    window.close();
+  } else if (input.code === "KeyN" && !input.shift && !input.alt) {
+    event.preventDefault();
+    openNewRoomWindow();
+  } else if (input.code === "Tab" && !input.alt) {
+    event.preventDefault();
+    focusNextChatWindow(window, input.shift);
+  } else if (input.code === "KeyI" && input.shift && !app.isPackaged) {
+    event.preventDefault();
+    window.webContents.toggleDevTools();
+  }
 }
 
 /** 사내 앱 주소가 대화방이면 방 ID, 아니면 null */
@@ -743,29 +771,7 @@ function createAppWindow(options: BrowserWindowConstructorOptions, url: string):
     if (items.length > 0) Menu.buildFromTemplate(items).popup({ window });
   });
 
-  // Ctrl+W = 창 닫기. 개발 실행에서만 Ctrl+Shift+I 개발자 도구.
-  // 한글 입력 상태에서는 key가 "ㅈ"이 되므로 자판 위치(code)로 본다
-  window.webContents.on("before-input-event", (event, input) => {
-    if (input.type !== "keyDown") return;
-    if (handleWorkShortcut(window, input)) {
-      event.preventDefault();
-      return;
-    }
-    if (!input.control) return;
-    if (input.code === "KeyW" && !input.shift && !input.alt) {
-      event.preventDefault();
-      window.close();
-    } else if (input.code === "KeyN" && !input.shift && !input.alt) {
-      event.preventDefault();
-      openNewRoomWindow();
-    } else if (input.code === "Tab" && !input.alt) {
-      event.preventDefault();
-      focusNextChatWindow(window, input.shift);
-    } else if (input.code === "KeyI" && input.shift && !app.isPackaged) {
-      event.preventDefault();
-      window.webContents.toggleDevTools();
-    }
-  });
+  window.webContents.on("before-input-event", (event, input) => handleKeyDown(window, event, input));
 
   // 손가락 확대(핀치) 막기. 글자 크기는 설정의 화면 배율로만 바꾼다
   void window.webContents.setVisualZoomLevelLimits(1, 1);
