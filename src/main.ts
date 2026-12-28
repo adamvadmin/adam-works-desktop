@@ -695,6 +695,8 @@ function createAppWindow(options: BrowserWindowConstructorOptions, url: string):
     }
     if (confirmLeave(window)) event.preventDefault();
   });
+  // 옮긴 뒤에는 다시 묻는다. 이탈 막기가 걸리지 않은 빈 화면에서 옮기면 위에서 지워지지 않아, 다음에 쓰던 글이 묻지 않고 사라진다
+  window.webContents.on("did-navigate", () => forceUnload.delete(window));
   // 웹이 직접 새 창을 띄우지는 않는다. 주소에 맞는 창(방·목록·업무)이나 기본 브라우저로 연다 (openLinkFromApp)
   window.webContents.setWindowOpenHandler(({ url: target }) => {
     openLinkFromApp(target, window);
