@@ -16,6 +16,8 @@ type Settings = {
   /** 목록 창 항상 위 */
   mainPinned?: boolean;
   preferences?: Partial<Preferences>;
+  /** 마지막으로 파일을 저장한 폴더 */
+  saveDir?: string;
 };
 
 /** 설정 창에서 바꾸는 값 */

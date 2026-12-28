@@ -54,6 +54,9 @@ export type AccountAction = (typeof ACCOUNT_ACTIONS)[number];
 export const UPDATE_CHECK_MS = 30 * 60 * 1000;
 /** 새 버전을 내려받은 뒤 다시 시작해 적용하기까지 (업데이트는 강제다. 그동안 웹은 업데이트 화면으로 막는다) */
 export const UPDATE_RESTART_DELAY_MS = 60 * 1000;
+/** 파일을 받거나 저장하는 중이면 업데이트 다시 시작을 이 간격으로 미룬다. 저장 창을 띄운 채 두어도 30분까지만 */
+export const UPDATE_BUSY_RETRY_MS = 5 * 1000;
+export const UPDATE_BUSY_LIMIT_MS = 30 * 60 * 1000;
 
 /** 시작 화면을 띄운 뒤 웹이 준비 신호를 보내지 않아도 목록 창을 띄우는 시간 (이전 웹 호환·느린 네트워크) */
 export const MAIN_REVEAL_FALLBACK_MS = 8_000;
@@ -92,6 +95,7 @@ export const IPC = {
   downloadDone: "desktop:download-done",
   downloadOpen: "desktop:download-open",
   downloadShow: "desktop:download-show",
+  downloadBusy: "desktop:download-busy",
   notifyLink: "desktop:notify-link",
   clearRoomNotification: "desktop:clear-room-notification",
   openWorkWindow: "desktop:open-work-window",

@@ -33,6 +33,7 @@ const IPC = {
   downloadDone: "desktop:download-done",
   downloadOpen: "desktop:download-open",
   downloadShow: "desktop:download-show",
+  downloadBusy: "desktop:download-busy",
   notifyLink: "desktop:notify-link",
   clearRoomNotification: "desktop:clear-room-notification",
   openWorkWindow: "desktop:open-work-window",
@@ -209,7 +210,10 @@ contextBridge.exposeInMainWorld("desktop", {
   // 받은 파일 저장이 끝나면 알린다 (0.4.3+). id로 열기·폴더 보기를 요청한다
   onDownloadDone: (callback: (result: unknown) => void) => subscribe(IPC.downloadDone, callback),
   openDownload: (id: string) => ipcRenderer.invoke(IPC.downloadOpen, String(id)) as Promise<boolean>,
-  showDownloadInFolder: (id: string) => ipcRenderer.send(IPC.downloadShow, String(id)),
+  // 파일을 옮기거나 지웠으면 false
+  showDownloadInFolder: (id: string) => ipcRenderer.invoke(IPC.downloadShow, String(id)) as Promise<boolean>,
+  // 웹이 서버에서 파일을 받는 중인지 (저장 창이 뜨기 전). 그동안은 업데이트로 다시 시작하지 않는다
+  setDownloadBusy: (busy: boolean) => ipcRenderer.send(IPC.downloadBusy, Boolean(busy)),
   openSettings: () => ipcRenderer.send(IPC.openSettings),
   windowControls: {
     minimize: () => ipcRenderer.send(IPC.windowMinimize),

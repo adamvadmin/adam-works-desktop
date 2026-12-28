@@ -40,6 +40,8 @@ import {
   EMBEDDABLE_HOST_SUFFIXES,
   LOGIN_ARGS,
   MAX_KEPT_NOTIFICATIONS,
+  UPDATE_BUSY_LIMIT_MS,
+  UPDATE_BUSY_RETRY_MS,
   CRASH_WINDOW_MS,
   CRASH_RELOAD_LIMIT,
   CRASH_RELOAD_DELAY_MS,
@@ -208,6 +210,28 @@ function restrictPermissions() {
 
 /** 저장을 마친 파일 (웹에는 경로 대신 id만 넘긴다) */
 const savedDownloads = new Map<string, string>();
+/** 저장 위치를 고르는 중이거나 쓰는 중인 파일 */
+const activeDownloads = new Set<Electron.DownloadItem>();
+/** 웹이 서버에서 파일을 받는 중인 화면 (webContents id) */
+const fetchingContents = new Set<number>();
+
+function isDownloading() {
+  return activeDownloads.size > 0 || fetchingContents.size > 0;
+}
+
+/** 저장 실패(같은 이름 파일이 열려 있음·권한 없음·공간 부족·너무 긴 경로 등)는 말없이 사라지지 않게 알린다 */
+function warnSaveFailed(contents: Electron.WebContents, fileName: string) {
+  const options: Electron.MessageBoxOptions = {
+    type: "warning",
+    title: APP_NAME,
+    message: "파일을 저장하지 못했습니다.",
+    detail: `${fileName}\n\n같은 이름의 파일이 열려 있으면 닫고, 아니면 다른 폴더나 짧은 이름으로 다시 저장해 주세요.`,
+    buttons: ["확인"],
+    noLink: true,
+  };
+  const window = contents.isDestroyed() ? null : BrowserWindow.fromWebContents(contents);
+  void (window && !window.isDestroyed() ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options));
+}
 
 /**
  * 웹 화면의 파일 저장을 지켜보다가 끝나면 그 창에 알린다. 저장 위치는 지금처럼 사용자가 고른다.
@@ -216,7 +240,10 @@ const savedDownloads = new Map<string, string>();
 function watchDownloads() {
   session.defaultSession.on("will-download", (_event, item, contents) => {
     revealSaveDialog(item, contents);
+    activeDownloads.add(item);
     item.once("done", (_doneEvent, state) => {
+      activeDownloads.delete(item);
+      if (state === "interrupted" && !quitting) warnSaveFailed(contents, item.getFilename());
       if (contents.isDestroyed() || !isAppUrl(contents.getURL())) return;
       const fileName = item.getFilename();
       const savePath = item.getSavePath();
@@ -225,6 +252,8 @@ function watchDownloads() {
         return;
       }
       const id = randomUUID();
+      const saveDir = path.dirname(savePath);
+      if (saveDir !== readSettings().saveDir) writeSettings({ saveDir });
       savedDownloads.set(id, savePath);
       // 오래 켜 두어도 끝없이 쌓이지 않게 오래된 것부터 놓는다 (열기·폴더 버튼만 안 된다)
       while (savedDownloads.size > MAX_SAVED_DOWNLOADS) {
@@ -261,7 +290,10 @@ const pinnedForSaveDialog = new Set<BrowserWindow>();
 function revealSaveDialog(item: Electron.DownloadItem, contents: Electron.WebContents) {
   if (item.getSavePath()) return;
   // 기본 제목은 blob 주소다
-  item.setSaveDialogOptions({ title: "다른 이름으로 저장" });
+  // 폴더는 직접 넘긴다. Electron이 기억하게 두면 저장이 한 번 실패한 뒤로는 늘 다운로드 폴더에서 열린다.
+  // 있는지는 확인하지 않는다 (끊긴 네트워크 폴더면 여기서 멈춘다). 없으면 저장 창이 다운로드 폴더로 연다
+  const saveDir = readSettings().saveDir || app.getPath("downloads");
+  item.setSaveDialogOptions({ title: "다른 이름으로 저장", defaultPath: path.join(saveDir, item.getFilename()) });
   const source = contents.isDestroyed() ? null : BrowserWindow.fromWebContents(contents);
   openSaveDialogs += 1;
   for (const window of BrowserWindow.getAllWindows()) {
@@ -620,6 +652,12 @@ function createAppWindow(options: BrowserWindowConstructorOptions, url: string):
   window.webContents.on("did-navigate", (_event, target) => {
     if (isAppUrl(target)) lastAppUrl = target;
   });
+  // 화면이 바뀌거나 닫히거나 죽으면 받던 것도 끝난 것이다
+  const contentsId = window.webContents.id;
+  const stopFetching = () => fetchingContents.delete(contentsId);
+  window.webContents.on("did-navigate", stopFetching);
+  window.webContents.on("render-process-gone", stopFetching);
+  window.webContents.once("destroyed", stopFetching);
   const crashes: number[] = [];
   window.webContents.on("render-process-gone", (_event, details) => {
     if (details.reason === "clean-exit" || window.isDestroyed()) return;
@@ -1230,9 +1268,17 @@ function registerIpc() {
     return (await shell.openPath(savePath)) === "";
   });
 
-  ipcMain.on(IPC.downloadShow, (event, id: unknown) => {
+  ipcMain.handle(IPC.downloadShow, (event, id: unknown) => {
     const savePath = fromApp(event) && typeof id === "string" ? savedDownloads.get(id) : undefined;
-    if (savePath && fs.existsSync(savePath)) shell.showItemInFolder(savePath);
+    if (!savePath || !fs.existsSync(savePath)) return false;
+    shell.showItemInFolder(savePath);
+    return true;
+  });
+
+  ipcMain.on(IPC.downloadBusy, (event, busy: unknown) => {
+    if (!fromApp(event)) return;
+    if (busy === true) fetchingContents.add(event.sender.id);
+    else fetchingContents.delete(event.sender.id);
   });
 
   ipcMain.handle(IPC.getVersion, (event) => (fromApp(event) || fromSettings(event) ? app.getVersion() : ""));
@@ -1351,7 +1397,7 @@ function checkForUpdates() {
     }
     const notification = new Notification({
       title: `${APP_NAME} 업데이트`,
-      body: `새 버전 ${info.version}으로 업데이트합니다. 1분 뒤 자동으로 다시 시작하며, 이 알림을 누르면 바로 적용합니다.`,
+      body: `새 버전 ${info.version}으로 업데이트합니다. 1분 뒤 자동으로 다시 시작하며, 이 알림을 누르면 바로 적용합니다. 받는 중인 파일이 있으면 저장이 끝난 뒤 시작합니다.`,
       icon: iconPath("icon.png"),
     });
     keepNotification(notification);
@@ -1384,10 +1430,24 @@ async function checkUpdateForSettings(): Promise<{ state: "dev" | "ready" | "lat
 }
 
 let installingUpdate = false;
+/** 받는 파일 때문에 다시 시작을 미루기 시작한 시각 */
+let updateWaitingSince: number | null = null;
+let updateRetryTimer: NodeJS.Timeout | null = null;
 
 function installUpdateNow() {
   // 자동 다시 시작 타이머와 알림·웹 단추가 겹쳐 불러도 한 번만
   if (!readyUpdateVersion || installingUpdate) return;
+  // 받거나 저장하는 중에 다시 시작하면 파일이 사라진다. 끝날 때까지 미룬다
+  if (isDownloading()) {
+    updateWaitingSince ??= Date.now();
+    if (Date.now() - updateWaitingSince < UPDATE_BUSY_LIMIT_MS) {
+      updateRetryTimer ??= setTimeout(() => {
+        updateRetryTimer = null;
+        installUpdateNow();
+      }, UPDATE_BUSY_RETRY_MS);
+      return;
+    }
+  }
   installingUpdate = true;
   quitting = true;
   autoUpdater.quitAndInstall(true, true);
