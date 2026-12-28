@@ -1,16 +1,16 @@
-/* 앱 안 로컬 화면(시작·연결 대기·설정) 공통. 색은 웹(adam-works-fe custom.css)의 gw 토큰과 맞춘다 */
+/* 앱 안 로컬 화면(시작·연결 대기·설정) 공통. 색은 웹(adam-works-fe docs/design-tokens.md)과 같은 값을 직접 둔다 */
 :root {
-  /* 포인트 색 (버튼·토글·로딩 등 UI) = 웹 --gw-primary */
-  --brand: #d9231a;
-  --brand-soft: #fdeceb;
+  /* 강조색 (버튼·스위치·로딩 등 UI) = 웹 accent. 빨강은 로고에만 쓴다 */
+  --accent: #16181d;
+  --accent-hover: #2b2e35;
   /* 로고·아이콘 전용. UI에 쓰지 않는다 */
   --logo: #e8261a;
-  --text: #0f172a;
-  --muted: #64748b;
-  --faint: #94a3b8;
-  --border: #e2e8f0;
-  --border-strong: #cbd5e1;
-  --bg: #f7f8fa;
+  --text: #16181d;
+  --muted: #646a75;
+  --faint: #646a75;
+  --border: #eef0f2;
+  --border-strong: #dcdee2;
+  --bg: #f3f4f6;
   --surface: #ffffff;
 }
 
@@ -121,7 +121,7 @@ label:has(input) input {
 }
 
 .titlebar__btn--close:hover {
-  background: #e81123;
+  background: #d9231a;
   color: #fff;
 }
 
